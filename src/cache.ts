@@ -1,4 +1,5 @@
 import type { Env } from "./env";
+import { parseOsvRescanRecord, type OsvRescanRecord } from "./kernel/vulnerabilities";
 
 export type CacheEntry = {
   payload: string;
@@ -94,6 +95,116 @@ export function createEphemeralCache(env: Env, nowMs: () => number = Date.now): 
           // Ephemeral cache write failure is non-fatal
         }
       }
+    },
+  };
+}
+
+const RESCAN_KEY_PREFIX = "osv:rescan:";
+
+function rescanCacheKey(repo: string, tag: string): string {
+  return `${RESCAN_KEY_PREFIX}${repo}:${tag}`;
+}
+
+function rescanReleaseKey(repo: string, tag: string): string {
+  return `${repo}@${tag}`;
+}
+
+/**
+ * Durable-until-overwritten store for nightly OSV re-scan records.
+ * Backed by KV and D1 (either may be bound); records are disposable and
+ * rebuildable by re-running the scheduled scan. A save that cannot reach
+ * any bound backend throws, so a scheduled run fails visibly instead of
+ * silently losing its result.
+ */
+export interface OsvRescanStore {
+  save(record: OsvRescanRecord): Promise<void>;
+  load(repo: string, tag: string): Promise<OsvRescanRecord | undefined>;
+}
+
+export function createOsvRescanStore(
+  env: Env,
+  nowMs: () => number = Date.now,
+): OsvRescanStore {
+  const memory = new Map<string, OsvRescanRecord>();
+
+  return {
+    async save(record: OsvRescanRecord): Promise<void> {
+      const key = rescanCacheKey(record.repo, record.tag);
+      const payload = JSON.stringify(record);
+      const scannedAtMs = Date.parse(record.scannedAt);
+
+      let boundBackend = false;
+      let persisted = false;
+
+      if (env.CACHE) {
+        boundBackend = true;
+        try {
+          await env.CACHE.put(key, payload);
+          persisted = true;
+        } catch {
+          // Fall through to the D1 backend below
+        }
+      }
+
+      if (env.DB) {
+        boundBackend = true;
+        try {
+          await env.DB.prepare(
+            `INSERT INTO osv_rescan (release_key, payload, scanned_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(release_key) DO UPDATE SET
+               payload = excluded.payload,
+               scanned_at = excluded.scanned_at,
+               updated_at = excluded.updated_at`,
+          )
+            .bind(rescanReleaseKey(record.repo, record.tag), payload, scannedAtMs, nowMs())
+            .run();
+          persisted = true;
+        } catch {
+          // Fall through; failure is reported below when no backend accepted the record
+        }
+      }
+
+      if (boundBackend && !persisted) {
+        throw new Error(
+          `Failed to persist OSV rescan record for ${record.repo}@${record.tag}.`,
+        );
+      }
+      memory.set(key, record);
+    },
+
+    async load(repo: string, tag: string): Promise<OsvRescanRecord | undefined> {
+      const key = rescanCacheKey(repo, tag);
+
+      if (env.CACHE) {
+        try {
+          const raw = await env.CACHE.get(key);
+          if (raw) {
+            const record = parseOsvRescanRecord(raw);
+            if (record) return record;
+          }
+        } catch {
+          // Cache read errors degrade cleanly to the next backend
+        }
+      }
+
+      if (env.DB) {
+        try {
+          const row = await env.DB.prepare(
+            "SELECT payload FROM osv_rescan WHERE release_key = ?1",
+          )
+            .bind(rescanReleaseKey(repo, tag))
+            .first<{ payload: string }>();
+          if (row) {
+            const record = parseOsvRescanRecord(row.payload);
+            if (record) return record;
+          }
+        } catch {
+          // Cache read errors degrade cleanly to the next backend
+        }
+      }
+
+      return memory.get(key);
     },
   };
 }

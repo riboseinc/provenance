@@ -250,6 +250,7 @@ export function makeFakeKv(): KVNamespace {
 
 export function makeFakeD1(): D1Database {
   const rows = new Map<string, { payload: string; etag: string | null; expires_at: number; updated_at: number }>();
+  const rescanRows = new Map<string, { payload: string; scanned_at: number; updated_at: number }>();
   return {
     prepare(query: string) {
       let args: unknown[] = [];
@@ -264,6 +265,11 @@ export function makeFakeD1(): D1Database {
             const row = rows.get(key);
             return (row ?? null) as T | null;
           }
+          if (query.includes("FROM osv_rescan")) {
+            const key = String(args[0] ?? "");
+            const row = rescanRows.get(key);
+            return (row ?? null) as T | null;
+          }
           return null;
         },
         async run() {
@@ -274,6 +280,14 @@ export function makeFakeD1(): D1Database {
               etag: (args[2] as string | null) ?? null,
               expires_at: Number(args[3] ?? 0),
               updated_at: Number(args[4] ?? 0),
+            });
+          }
+          if (query.includes("INSERT INTO osv_rescan")) {
+            const key = String(args[0] ?? "");
+            rescanRows.set(key, {
+              payload: String(args[1] ?? ""),
+              scanned_at: Number(args[2] ?? 0),
+              updated_at: Number(args[3] ?? 0),
             });
           }
           return { success: true, meta: {} } as unknown as D1Result;
