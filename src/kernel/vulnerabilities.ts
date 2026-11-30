@@ -332,3 +332,86 @@ export function matchVulnerabilities(params: {
     advisories,
   };
 }
+
+/** ISO 8601 UTC instant (always ending in `Z`) used for scan records and the page display. */
+export function formatUtcTimestamp(ms: number): string {
+  return new Date(ms).toISOString();
+}
+
+/**
+ * Persisted outcome of one nightly re-scan of a published release.
+ * The record is disposable: re-running the scheduled scan rebuilds it
+ * from the upstream sources of truth.
+ */
+export type OsvRescanRecord = {
+  repo: string;
+  tag: string;
+  scannedAt: string;
+  report: VulnerabilityReport;
+};
+
+/**
+ * Pure re-scan: match a release's published components against OSV/GHSA
+ * advisories and stamp the scan instant. Performs no network access, so the
+ * nightly re-scan logic is unit-testable in isolation.
+ */
+export function buildOsvRescanRecord(params: {
+  repo: string;
+  tag: string;
+  components: SbomComponent[];
+  osvAdvisories?: unknown[];
+  ghsaAdvisories?: unknown[];
+  scannedAtMs: number;
+}): OsvRescanRecord {
+  return {
+    repo: params.repo,
+    tag: params.tag,
+    scannedAt: formatUtcTimestamp(params.scannedAtMs),
+    report: matchVulnerabilities({
+      components: params.components,
+      osvAdvisories: params.osvAdvisories,
+      ghsaAdvisories: params.ghsaAdvisories,
+    }),
+  };
+}
+
+/**
+ * Validate a rescan record read back from D1/KV storage.
+ * Returns undefined for malformed or truncated payloads so callers
+ * degrade cleanly to "no record".
+ */
+export function parseOsvRescanRecord(raw: string): OsvRescanRecord | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+
+  const rec = asRecord(parsed);
+  if (!rec) return undefined;
+  const repo = asString(rec["repo"]);
+  const tag = asString(rec["tag"]);
+  const scannedAt = asString(rec["scannedAt"]);
+  if (!repo || !tag || !scannedAt || !Number.isFinite(Date.parse(scannedAt))) {
+    return undefined;
+  }
+
+  const report = asRecord(rec["report"]);
+  if (!report) return undefined;
+  const status = report["status"];
+  if (status !== "clean" && status !== "affected") return undefined;
+  const checkedComponents = report["checkedComponents"];
+  if (
+    typeof checkedComponents !== "number" ||
+    !Number.isInteger(checkedComponents) ||
+    checkedComponents < 0
+  ) {
+    return undefined;
+  }
+  if (!Array.isArray(report["advisories"])) return undefined;
+
+  // Shallow shape validation guards against storage corruption; the record
+  // payload is written by this same Worker.
+  return { repo, tag, scannedAt, report: report as VulnerabilityReport };
+}

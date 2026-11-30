@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { createEphemeralCache } from "./cache";
+import { createEphemeralCache, createOsvRescanStore } from "./cache";
 import { loadConfig, type AppConfig } from "./config";
 import type { Env } from "./env";
 import { fetchVulnerabilityFeeds } from "./feeds";
@@ -10,17 +10,20 @@ import {
   fetchReleasesList,
   UpstreamError,
   type FetchLike,
+  type GitHubRelease,
 } from "./github";
 import {
   buildAttestationVerification,
   buildChannelRegistry,
+  buildOsvRescanRecord,
   evaluateLifecycle,
   extractPublicAttributions,
+  formatUtcTimestamp,
   matchVulnerabilities,
   parseLifecycleDocument,
   parseSbom,
 } from "./kernel";
-import type { SbomDocument } from "./kernel/types";
+import type { SbomComponent, SbomDocument, TrackedPackage } from "./kernel/types";
 import { renderCatalogPage } from "./views/catalog";
 import { renderErrorPage } from "./views/error";
 import { renderPackageReleasesPage } from "./views/package";
@@ -150,6 +153,10 @@ async function buildReleaseViewModel(params: {
   });
 
   const attributions = extractPublicAttributions(prRecords);
+  const rescanRecord = await createOsvRescanStore(params.env, params.nowMs).load(
+    params.repo,
+    params.tag,
+  );
 
   return {
     repo: params.repo,
@@ -161,7 +168,132 @@ async function buildReleaseViewModel(params: {
     attestation,
     vulnerabilities,
     attributions,
+    lastRescannedAt: rescanRecord?.scannedAt,
   };
+}
+
+export type NightlyRescanResult = {
+  scannedAt: string;
+  scanned: Array<{
+    repo: string;
+    tag: string;
+    status: "clean" | "affected";
+    checkedComponents: number;
+  }>;
+  failed: Array<{ repo: string; tag?: string; error: string }>;
+};
+
+/**
+ * Nightly re-scan of published release artifacts against the OSV/GHSA feeds.
+ *
+ * For every tracked package the run re-reads its published releases, takes the
+ * components from the first parseable attached SBOM, matches them against the
+ * vulnerability feeds, and persists one timestamped record per release.
+ * Releases without an SBOM asset, and releases whose SBOM components are
+ * empty, carry nothing to scan and are skipped without failure. Failures are
+ * isolated per package and per release; the run throws only when every
+ * tracked package failed, so a scheduled run surfaces a fully broken scan
+ * instead of reporting a quiet success.
+ */
+export async function runNightlyRescan(
+  env: Env,
+  deps?: AppDeps,
+): Promise<NightlyRescanResult> {
+  const config = loadConfig(env); // fails closed on malformed configuration
+  const fetcher: FetchLike = deps?.fetcher ?? ((input, init) => fetch(input, init));
+  const nowMs: () => number = deps?.nowMs ?? Date.now;
+  const scannedAtMs = nowMs();
+  const scannedAt = formatUtcTimestamp(scannedAtMs);
+  const cache = createEphemeralCache(env, nowMs);
+  const store = createOsvRescanStore(env, nowMs);
+
+  const scanned: NightlyRescanResult["scanned"] = [];
+  const failed: NightlyRescanResult["failed"] = [];
+
+  const scanPackage = async (pkg: TrackedPackage): Promise<void> => {
+    let releases: GitHubRelease[];
+    try {
+      releases = await fetchReleasesList({ repo: pkg.repo, config, cache, fetcher });
+    } catch (err) {
+      failed.push({ repo: pkg.repo, error: (err as Error).message });
+      return;
+    }
+
+    for (const release of releases) {
+      const tag = release.tag_name;
+      try {
+        const sbomAssets = release.assets.filter(
+          (a) => a.name.endsWith(".spdx.json") || a.name.endsWith(".cdx.json"),
+        );
+        if (sbomAssets.length === 0) continue;
+
+        let components: SbomComponent[] | undefined;
+        let lastSbomError: string | undefined;
+        for (const asset of sbomAssets) {
+          try {
+            const raw = await fetchAssetText({
+              assetUrl: asset.browser_download_url,
+              config,
+              cache,
+              fetcher,
+            });
+            components = parseSbom(raw).components;
+            break;
+          } catch (err) {
+            lastSbomError = (err as Error).message;
+          }
+        }
+        if (!components) {
+          failed.push({
+            repo: pkg.repo,
+            tag,
+            error: `No parseable SBOM asset was available: ${lastSbomError ?? "unknown error"}`,
+          });
+          continue;
+        }
+        if (components.length === 0) continue;
+
+        const feeds = await fetchVulnerabilityFeeds({
+          pkg,
+          components,
+          config,
+          cache,
+          fetcher,
+        });
+        const record = buildOsvRescanRecord({
+          repo: pkg.repo,
+          tag,
+          components,
+          osvAdvisories: feeds.osvAdvisories,
+          ghsaAdvisories: feeds.ghsaAdvisories,
+          scannedAtMs,
+        });
+        await store.save(record);
+        scanned.push({
+          repo: pkg.repo,
+          tag,
+          status: record.report.status,
+          checkedComponents: record.report.checkedComponents,
+        });
+      } catch (err) {
+        failed.push({ repo: pkg.repo, tag, error: (err as Error).message });
+      }
+    }
+  };
+
+  for (const pkg of config.catalog) {
+    await scanPackage(pkg);
+  }
+
+  if (config.catalog.length > 0 && scanned.length === 0 && failed.length > 0) {
+    throw new Error(
+      `Nightly OSV re-scan failed for every tracked package: ${failed
+        .map((f) => `${f.repo}${f.tag ? `@${f.tag}` : ""} (${f.error})`)
+        .join("; ")}`,
+    );
+  }
+
+  return { scannedAt, scanned, failed };
 }
 
 export function createApp(env: Env, deps?: AppDeps): Hono {

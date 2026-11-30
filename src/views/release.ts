@@ -19,6 +19,7 @@ export type ReleaseViewModel = {
   attestation?: AttestationVerification;
   vulnerabilities: VulnerabilityReport;
   attributions: PublicAttributionRecord[];
+  lastRescannedAt?: string;
 };
 
 function supportBadge(lifecycle?: LifecycleEvaluation): string {
@@ -126,6 +127,11 @@ export function renderReleasePage(vm: ReleaseViewModel, config: AppConfig): stri
         <div class="card-label">Vulnerability Status</div>
         <div class="card-value">${vulnBadge(vm.vulnerabilities)}</div>
         <div>${esc(vm.vulnerabilities.checkedComponents)} components evaluated against OSV/GHSA</div>
+        <div>${
+          vm.lastRescannedAt
+            ? `This release was last re-scanned at <code>${esc(vm.lastRescannedAt)}</code> against the OSV feed.`
+            : "This release has not yet been re-scanned by the nightly OSV job."
+        }</div>
       </div>
       <div class="card">
         <div class="card-label">Build Attestation</div>
