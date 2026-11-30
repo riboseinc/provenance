@@ -164,7 +164,13 @@ function normalizeBaseUrl(raw: string | undefined, fallback: string, label: stri
   if (url.protocol !== "https:" && url.protocol !== "http:") {
     throw new Error(`Invalid ${label} URL protocol: "${url.protocol}".`);
   }
-  return value.replace(/\/+$/, "");
+  // Linear scan, not /\/+$/: CodeQL flags that regex as polynomial time on
+  // inputs with many slashes.
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") {
+    end--;
+  }
+  return value.slice(0, end);
 }
 
 /**
