@@ -63,7 +63,7 @@ export function renderPackageReleasesPage(params: {
           ? `<p>This instance declares no distribution channels for this package.</p>`
           : `<p>
               This package's releases are available through the channels listed below, and every
-              channel cites the attested GitHub release that backs it.
+              channel cites the GitHub release that backs it.
             </p>
             <table>
               <thead>

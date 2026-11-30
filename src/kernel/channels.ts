@@ -74,7 +74,7 @@ export function resolveBackingRelease(
 
 /**
  * Resolve every configured channel of one package against its published
- * releases, attaching the backing attested GitHub release to each channel.
+ * releases, attaching the backing GitHub release to each channel.
  */
 export function buildPackageChannelAvailability(params: {
   pkg: TrackedPackage;

@@ -114,6 +114,20 @@ describe("app.fetch integration", () => {
     expect(html).toContain("acme/widget:1.2.3");
     expect(html).toContain(`docker buildx imagetools inspect acme/widget@sha256:${"a".repeat(64)}`);
 
+    // Every attached artifact, metadata assets included, gets a copy-runnable verify command
+    for (const name of [
+      "widget-1.2.3.spdx.json",
+      "widget-1.2.3.cdx.json",
+      "lifecycle.json",
+      "openvex.json",
+      "NOTICE",
+    ]) {
+      expect(html).toContain(`gh attestation verify ${name} -R acme/widget`);
+    }
+
+    // The support-window card states a complete declarative sentence
+    expect(html).toContain("This release is supported until <code>2028-11-20</code>.");
+
     // The page teaches verification and never asserts a verified result
     expect(html).toContain("does not claim that any artifact has passed them");
     expect(html).not.toMatch(/has been verified|is verified|verified by this site/i);
@@ -165,6 +179,9 @@ describe("app.fetch integration", () => {
     expect(html).toContain("RubyGems");
     expect(html).toContain("Homebrew Tap");
     expect(html).toContain(`<code>acme/widget:1.2.3@sha256:${"a".repeat(64)}</code>`);
+    // The page cites only what resolveBackingRelease actually checked: a published release.
+    expect(html).not.toContain("attested GitHub release");
+    expect(html).toContain("the GitHub release that backs it");
     expect(html).toContain("<code>acme-widget@1.2.3</code>");
     expect(html).toContain("<code>acme/homebrew-widget/acme-widget</code>");
     expect(html).toContain(
