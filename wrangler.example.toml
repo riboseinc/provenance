@@ -29,5 +29,5 @@ id = "00000000000000000000000000000000"
 # Nightly OSV re-scan trigger for the scheduled handler in src/index.ts.
 # The instance repository may choose its own schedule; this example fires
 # at 03:17 UTC every night.
-[[triggers]]
+[triggers]
 crons = ["17 3 * * *"]
