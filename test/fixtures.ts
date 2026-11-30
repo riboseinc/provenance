@@ -39,6 +39,11 @@ export const SAMPLE_SPDX3 = {
       statement: "sbomAuthorSignature=sigstore:bundle:v1.2.3",
     },
     {
+      type: "Annotation",
+      spdxId: "urn:spdx:ann-support",
+      statement: "provenance:support-until=2028-11-20",
+    },
+    {
       type: "software_Package",
       spdxId: "urn:spdx:pkg-widget",
       name: "widget",
@@ -113,6 +118,7 @@ export const SAMPLE_CDX17 = {
     },
     properties: [
       { name: "cisa:sbom:author-signature", value: "sigstore:bundle:v1.2.3" },
+      { name: "provenance:support-until", value: "2028-11-20" },
     ],
     component: {
       "bom-ref": "pkg:generic/acme/widget@1.2.3",
@@ -164,6 +170,30 @@ export const SAMPLE_LIFECYCLE = {
     enabled: true,
     status: "attested",
   },
+};
+
+export const SAMPLE_OPENVEX = {
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "urn:uuid:9b4a1f2e-6c3d-4e5a-8b7c-1d2e3f4a5b6c",
+  author: "Acme Software Foundation",
+  timestamp: "2026-11-20T12:00:00Z",
+  version: 1,
+  statements: [
+    {
+      vulnerability: { name: "CVE-2026-12345", aliases: ["GHSA-xxxx-yyyy-zzzz"] },
+      products: [{ "@id": "pkg:generic/acme/widget@1.2.3" }],
+      status: "not_affected",
+      justification: "component_not_present",
+      status_notes:
+        "The affected parser is a development-only dependency and is absent from the shipped artifact.",
+    },
+    {
+      vulnerability: { name: "CVE-2026-99999", aliases: ["GHSA-aaaa-bbbb-cccc"] },
+      products: [{ "@id": "pkg:generic/acme/widget@1.2.3" }],
+      status: "under_investigation",
+      status_notes: "Reachability analysis for this advisory is in progress.",
+    },
+  ],
 };
 
 export const SAMPLE_NOTICE = `Acme Widget v1.2.3
@@ -331,6 +361,7 @@ export function makeHttpFixture(overrides?: Record<string, (url: URL, init?: Req
             { name: "widget-1.2.3.spdx.json", browser_download_url: "https://assets.example/widget-1.2.3.spdx.json", size: 2048 },
             { name: "widget-1.2.3.cdx.json", browser_download_url: "https://assets.example/widget-1.2.3.cdx.json", size: 2048 },
             { name: "lifecycle.json", browser_download_url: "https://assets.example/lifecycle.json", size: 256 },
+            { name: "openvex.json", browser_download_url: "https://assets.example/openvex.json", size: 512 },
             { name: "NOTICE", browser_download_url: "https://assets.example/NOTICE", size: 128 },
           ],
         },
@@ -347,12 +378,14 @@ export function makeHttpFixture(overrides?: Record<string, (url: URL, init?: Req
           { name: "widget-1.2.3.spdx.json", browser_download_url: "https://assets.example/widget-1.2.3.spdx.json", size: 2048 },
           { name: "widget-1.2.3.cdx.json", browser_download_url: "https://assets.example/widget-1.2.3.cdx.json", size: 2048 },
           { name: "lifecycle.json", browser_download_url: "https://assets.example/lifecycle.json", size: 256 },
+          { name: "openvex.json", browser_download_url: "https://assets.example/openvex.json", size: 512 },
           { name: "NOTICE", browser_download_url: "https://assets.example/NOTICE", size: 128 },
         ],
       }),
     "/widget-1.2.3.spdx.json": () => Response.json(SAMPLE_SPDX3),
     "/widget-1.2.3.cdx.json": () => Response.json(SAMPLE_CDX17),
     "/lifecycle.json": () => Response.json(SAMPLE_LIFECYCLE),
+    "/openvex.json": () => Response.json(SAMPLE_OPENVEX),
     "/NOTICE": () => new Response(SAMPLE_NOTICE, { status: 200 }),
     "/repos/acme/widget/pulls": () =>
       Response.json([

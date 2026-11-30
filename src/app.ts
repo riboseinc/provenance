@@ -17,13 +17,15 @@ import {
   buildChannelRegistry,
   buildOsvRescanRecord,
   evaluateLifecycle,
+  evaluateSupportWindow,
   extractPublicAttributions,
   formatUtcTimestamp,
   matchVulnerabilities,
   parseLifecycleDocument,
+  parseOpenVex,
   parseSbom,
 } from "./kernel";
-import type { SbomComponent, SbomDocument, TrackedPackage } from "./kernel/types";
+import type { SbomComponent, SbomDocument, SupportWindowEvaluation, TrackedPackage } from "./kernel/types";
 import { renderCatalogPage } from "./views/catalog";
 import { renderErrorPage } from "./views/error";
 import { renderPackageReleasesPage } from "./views/package";
@@ -65,8 +67,9 @@ async function buildReleaseViewModel(params: {
   const cdxAssets = release.assets.filter((a) => a.name.endsWith(".cdx.json"));
   const lifecycleAsset = release.assets.find((a) => a.name === "lifecycle.json");
   const noticeAsset = release.assets.find((a) => a.name === "NOTICE");
+  const openvexAsset = release.assets.find((a) => a.name === "openvex.json");
 
-  const [sbomPayloads, lifecycleRaw, noticeText, prRecords] = await Promise.all([
+  const [sbomPayloads, lifecycleRaw, noticeText, prRecords, openvexRaw] = await Promise.all([
     Promise.all(
       [...spdxAssets, ...cdxAssets].map((a) =>
         fetchAssetText({
@@ -99,6 +102,14 @@ async function buildReleaseViewModel(params: {
       cache,
       fetcher: params.fetcher,
     }),
+    openvexAsset
+      ? fetchAssetText({
+          assetUrl: openvexAsset.browser_download_url,
+          config: params.config,
+          cache,
+          fetcher: params.fetcher,
+        })
+      : Promise.resolve(undefined),
   ]);
 
   const sboms: SbomDocument[] = [];
@@ -122,7 +133,9 @@ async function buildReleaseViewModel(params: {
             !a.name.endsWith(".spdx.json") &&
             !a.name.endsWith(".cdx.json") &&
             a.name !== "lifecycle.json" &&
-            a.name !== "NOTICE",
+            a.name !== "NOTICE" &&
+            a.name !== "openvex.json" &&
+            a.name !== "SHA256SUMS.txt",
         )
         .map((a) => a.name);
       attestation = buildAttestationVerification({
@@ -136,7 +149,44 @@ async function buildReleaseViewModel(params: {
     }
   }
 
-  const allComponents = sboms[0]?.components ?? [];
+  let openvex;
+  if (openvexRaw) {
+    try {
+      openvex = parseOpenVex(openvexRaw);
+    } catch (err) {
+      throw new UpstreamError(502, `Invalid openvex.json asset: ${(err as Error).message}`);
+    }
+  }
+
+  // The structured SBOM property is the preferred source for the support window;
+  // lifecycle.json remains the fallback for releases that predate the property.
+  const sbomSupportUntil = sboms
+    .map((s) => s.metadata.supportUntil)
+    .find((v): v is string => Boolean(v));
+  let supportWindow: SupportWindowEvaluation | undefined;
+  if (sbomSupportUntil) {
+    try {
+      supportWindow = evaluateSupportWindow(sbomSupportUntil, {
+        nowMs: params.nowMs(),
+        source: "sbom-property",
+      });
+    } catch (err) {
+      throw new UpstreamError(502, `Invalid support window in SBOM: ${(err as Error).message}`);
+    }
+  } else if (lifecycle) {
+    supportWindow = evaluateSupportWindow(lifecycle.supportUntil, {
+      nowMs: params.nowMs(),
+      source: "lifecycle.json",
+    });
+  }
+
+  const allComponents = [
+    ...new Map(
+      sboms
+        .flatMap((s) => s.components)
+        .map((c) => [c.purl ?? `${c.name}@${c.version}`, c] as const),
+    ).values(),
+  ];
   const trackedPkg = params.config.catalog.find((p) => p.repo === params.repo);
   const feeds = await fetchVulnerabilityFeeds({
     pkg: trackedPkg,
@@ -163,7 +213,9 @@ async function buildReleaseViewModel(params: {
     tag: release.tag_name,
     release,
     lifecycle,
+    supportWindow,
     sboms,
+    openvex,
     noticeText,
     attestation,
     vulnerabilities,

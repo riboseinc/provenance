@@ -8,6 +8,9 @@ import type {
 
 type JsonRecord = Record<string, unknown>;
 
+/** Canonical structured property carrying the declared end-of-support date in both SBOM formats. */
+export const SUPPORT_UNTIL_PROPERTY = "provenance:support-until";
+
 function asRecord(v: unknown): JsonRecord | undefined {
   return typeof v === "object" && v !== null && !Array.isArray(v)
     ? (v as JsonRecord)
@@ -73,9 +76,10 @@ export function parseSpdx3(raw: unknown): SbomDocument {
     }
   }
 
-  // Annotations: sbomVersion & sbomAuthorSignature
+  // Annotations: sbomVersion, sbomAuthorSignature & support window
   let sbomVersion: number | undefined;
   let signatureReference: string | undefined;
+  let supportUntil: string | undefined;
   for (const ann of annotations) {
     const stmt = asString(ann["statement"]);
     if (!stmt) continue;
@@ -84,6 +88,9 @@ export function parseSpdx3(raw: unknown): SbomDocument {
       if (Number.isInteger(parsed) && parsed > 0) sbomVersion = parsed;
     } else if (stmt.startsWith("sbomAuthorSignature=")) {
       signatureReference = stmt.slice("sbomAuthorSignature=".length);
+    } else if (stmt.startsWith(`${SUPPORT_UNTIL_PROPERTY}=`)) {
+      const value = stmt.slice(SUPPORT_UNTIL_PROPERTY.length + 1).trim();
+      if (value) supportUntil = value;
     }
   }
 
@@ -99,6 +106,7 @@ export function parseSpdx3(raw: unknown): SbomDocument {
     sbomVersion,
     generationContext: sbomTypes.join(", ") || undefined,
     signatureReference,
+    supportUntil,
   };
 
   // Licenses per package from relationships
@@ -250,6 +258,9 @@ export function parseCycloneDx17(raw: unknown): SbomDocument {
   const signatureReference =
     asString(sigObj?.["value"]) ??
     asString(props.find((p) => asString(p["name"]) === "cisa:sbom:author-signature")?.["value"]);
+  const supportUntil = asString(
+    props.find((p) => asString(p["name"]) === SUPPORT_UNTIL_PROPERTY)?.["value"],
+  );
 
   const rawVersion = doc["version"];
   const sbomVersion =
@@ -267,6 +278,7 @@ export function parseCycloneDx17(raw: unknown): SbomDocument {
       lifecycles.map((l) => asString(l["phase"]) ?? asString(l["name"])),
     ).join(", ") || undefined,
     signatureReference,
+    supportUntil,
   };
 
   const components: SbomComponent[] = [];

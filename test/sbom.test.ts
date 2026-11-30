@@ -11,6 +11,7 @@ describe("kernel/sbom", () => {
     expect(doc.metadata.toolVersion).toBe("1.18.1");
     expect(doc.metadata.sbomVersion).toBe(1);
     expect(doc.metadata.signatureReference).toBe("sigstore:bundle:v1.2.3");
+    expect(doc.metadata.supportUntil).toBe("2028-11-20");
     expect(doc.components).toHaveLength(2);
     expect(doc.components[0]?.name).toBe("widget");
     expect(doc.components[0]?.isRoot).toBe(true);
@@ -35,6 +36,7 @@ describe("kernel/sbom", () => {
     expect(doc.metadata.toolVersion).toBe("1.18.1");
     expect(doc.metadata.sbomVersion).toBe(1);
     expect(doc.metadata.generationContext).toBe("build");
+    expect(doc.metadata.supportUntil).toBe("2028-11-20");
     expect(doc.components).toHaveLength(2);
     expect(doc.components[0]?.isRoot).toBe(true);
     expect(doc.components[0]?.purl).toBe("pkg:generic/acme/widget@1.2.3");
