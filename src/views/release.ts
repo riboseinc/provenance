@@ -30,7 +30,9 @@ export type ReleaseViewModel = {
 };
 
 function supportBadge(window?: SupportWindowEvaluation): string {
-  if (!window) return `<span class="badge badge-neutral">No support window declared</span>`;
+  if (!window) {
+    return `<span class="badge badge-neutral">No support window is declared for this release.</span>`;
+  }
   if (window.status === "active") {
     return `<span class="badge badge-ok">Active (${window.daysRemaining}d remaining)</span>`;
   }
@@ -106,15 +108,8 @@ function mergeDualSbomComponents(sboms: SbomDocument[]): MergedComponent[] {
 }
 
 function resolveVerifyCommands(vm: ReleaseViewModel, config: AppConfig): ReleaseVerifyCommands {
-  const metadataNames = new Set(["lifecycle.json", "NOTICE", "openvex.json", "SHA256SUMS.txt"]);
-  const artifactNames = vm.release.assets
-    .filter(
-      (a) =>
-        !a.name.endsWith(".spdx.json") &&
-        !a.name.endsWith(".cdx.json") &&
-        !metadataNames.has(a.name),
-    )
-    .map((a) => a.name);
+  // Every attached release artifact gets a verify command, metadata assets included.
+  const artifactNames = vm.release.assets.map((a) => a.name);
 
   const pkg = config.catalog.find((p) => p.repo === vm.repo);
   const imageChannel = pkg?.channels?.find(
@@ -256,11 +251,10 @@ export function renderReleasePage(vm: ReleaseViewModel, config: AppConfig): stri
         (${vm.supportWindow.daysRemaining} days remaining as of this page's rendering).
       </p>
       <p>
-        This date is read from the structured <code>provenance:support-until</code> property
         ${
           vm.supportWindow.source === "sbom-property"
-            ? "carried by the attached SBOM documents."
-            : "recorded in the attached <code>lifecycle.json</code> asset."
+            ? `This date is read from the structured <code>provenance:support-until</code> property carried by the attached SBOM documents.`
+            : `This date is read from the <code>supportUntil</code> field of the attached <code>lifecycle.json</code> asset.`
         }
       </p>
     `
@@ -304,7 +298,7 @@ export function renderReleasePage(vm: ReleaseViewModel, config: AppConfig): stri
       <div class="card">
         <div class="card-label">Support Window (CRA Art. 14)</div>
         <div class="card-value">${supportBadge(vm.supportWindow)}</div>
-        <div>${vm.supportWindow ? `Supported until <code>${esc(vm.supportWindow.supportUntil)}</code>` : "No support window is declared for this release."}</div>
+        <div>${vm.supportWindow ? `This release is supported until <code>${esc(vm.supportWindow.supportUntil)}</code>.` : "No support window is declared for this release."}</div>
       </div>
       <div class="card">
         <div class="card-label">Vulnerability Status</div>
