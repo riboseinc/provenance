@@ -31,6 +31,8 @@ export type SbomMetadata = {
   sbomVersion?: number;
   generationContext?: string;
   signatureReference?: string;
+  /** Declared end-of-support date parsed from the structured `provenance:support-until` property. */
+  supportUntil?: string;
 };
 
 export type SbomDocument = {
@@ -128,6 +130,47 @@ export type AttestationVerification = {
     command: string;
   }>;
   note: string;
+};
+
+export type OpenVexStatus = "not_affected" | "affected" | "fixed" | "under_investigation";
+
+export type OpenVexStatement = {
+  vulnerabilityName: string;
+  vulnerabilityAliases: string[];
+  products: string[];
+  status: OpenVexStatus;
+  justification?: string;
+  impactStatement?: string;
+  actionStatement?: string;
+  statusNotes?: string;
+};
+
+export type OpenVexDocument = {
+  context: string;
+  id: string;
+  author: string;
+  timestamp: string;
+  version: number;
+  statements: OpenVexStatement[];
+};
+
+/** Support window evaluated from a structured date, with the artifact it came from. */
+export type SupportWindowEvaluation = {
+  supportUntil: string;
+  status: SupportWindowStatus;
+  daysRemaining: number;
+  craArticle14Compliant: boolean;
+  source: "sbom-property" | "lifecycle.json";
+};
+
+/** Copy-runnable verification commands taught by the release page. */
+export type ReleaseVerifyCommands = {
+  ghCommands: Array<{ artifactName: string; command: string }>;
+  cosignCommand?: string;
+  cosignImageRef?: string;
+  identityRegexp?: string;
+  buildxCommand?: string;
+  buildxImageRef?: string;
 };
 
 export type PackageTier = "A" | "B" | "C";

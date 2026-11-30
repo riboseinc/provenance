@@ -2,6 +2,7 @@ import type {
   AttestationStatus,
   LifecycleDocument,
   LifecycleEvaluation,
+  SupportWindowEvaluation,
   SupportWindowStatus,
 } from "./types";
 
@@ -88,12 +89,16 @@ export function parseLifecycleDocument(raw: string | unknown): LifecycleDocument
   };
 }
 
-export function evaluateLifecycle(
-  doc: LifecycleDocument,
-  options?: { nowMs?: number; expiringWindowDays?: number },
-): LifecycleEvaluation {
-  const nowMs = options?.nowMs ?? 0;
-  const expiringWindowDays = options?.expiringWindowDays ?? DEFAULT_EXPIRING_WINDOW_DAYS;
+/**
+ * Classify a structured end-of-support date into a support window evaluation.
+ * The `source` records which public artifact supplied the date.
+ */
+export function evaluateSupportWindow(
+  supportUntil: string,
+  options: { nowMs?: number; expiringWindowDays?: number; source: SupportWindowEvaluation["source"] },
+): SupportWindowEvaluation {
+  const nowMs = options.nowMs ?? 0;
+  const expiringWindowDays = options.expiringWindowDays ?? DEFAULT_EXPIRING_WINDOW_DAYS;
 
   const nowDate = new Date(nowMs);
   const todayUtcMs = Date.UTC(
@@ -101,7 +106,7 @@ export function evaluateLifecycle(
     nowDate.getUTCMonth(),
     nowDate.getUTCDate(),
   );
-  const supportUntilMs = parseUtcDate(doc.supportUntil);
+  const supportUntilMs = parseUtcDate(supportUntil);
   const daysRemaining = Math.floor((supportUntilMs - todayUtcMs) / MS_PER_DAY);
 
   let status: SupportWindowStatus;
@@ -114,14 +119,33 @@ export function evaluateLifecycle(
   }
 
   return {
-    repository: doc.repository,
-    releaseTag: doc.releaseTag,
-    supportUntil: doc.supportUntil,
-    publishedAt: doc.publishedAt,
-    author: doc.author,
+    supportUntil,
     status,
     daysRemaining,
     craArticle14Compliant: status !== "eol",
+    source: options.source,
+  };
+}
+
+export function evaluateLifecycle(
+  doc: LifecycleDocument,
+  options?: { nowMs?: number; expiringWindowDays?: number },
+): LifecycleEvaluation {
+  const window = evaluateSupportWindow(doc.supportUntil, {
+    nowMs: options?.nowMs,
+    expiringWindowDays: options?.expiringWindowDays,
+    source: "lifecycle.json",
+  });
+
+  return {
+    repository: doc.repository,
+    releaseTag: doc.releaseTag,
+    supportUntil: window.supportUntil,
+    publishedAt: doc.publishedAt,
+    author: doc.author,
+    status: window.status,
+    daysRemaining: window.daysRemaining,
+    craArticle14Compliant: window.craArticle14Compliant,
     attestationStatus: doc.attestation.status,
   };
 }

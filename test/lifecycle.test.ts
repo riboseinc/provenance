@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { evaluateLifecycle, parseLifecycleDocument } from "../src/kernel/lifecycle";
+import {
+  evaluateLifecycle,
+  evaluateSupportWindow,
+  parseLifecycleDocument,
+} from "../src/kernel/lifecycle";
 import { SAMPLE_LIFECYCLE } from "./fixtures";
 
 describe("kernel/lifecycle", () => {
@@ -35,5 +39,23 @@ describe("kernel/lifecycle", () => {
     expect(() =>
       parseLifecycleDocument({ ...SAMPLE_LIFECYCLE, schemaVersion: "2.0" }),
     ).toThrow(/Unsupported lifecycle.json schemaVersion/);
+  });
+
+  it("evaluates a structured support window and records its public source", () => {
+    const window = evaluateSupportWindow("2028-11-20", {
+      nowMs: Date.UTC(2027, 0, 1),
+      source: "sbom-property",
+    });
+    expect(window).toMatchObject({
+      supportUntil: "2028-11-20",
+      status: "active",
+      craArticle14Compliant: true,
+      source: "sbom-property",
+    });
+    expect(window.daysRemaining).toBeGreaterThan(90);
+
+    expect(() => evaluateSupportWindow("2028-02-30", { source: "sbom-property" })).toThrow(
+      /Invalid calendar date/,
+    );
   });
 });

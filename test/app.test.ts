@@ -91,6 +91,33 @@ describe("app.fetch integration", () => {
     expect(html).toContain("2028-11-20");
     expect(html).toContain("Active");
 
+    // Dual-SBOM component inventory: merged once, both formats labeled
+    expect(html).toContain("merges the component lists of every attached SBOM document");
+    expect(html).toContain("spdx-3.0");
+    expect(html).toContain("cyclonedx-1.7");
+
+    // Support window is attributed to the structured SBOM property
+    expect(html).toContain("provenance:support-until");
+    expect(html).toContain("carried by the attached SBOM documents");
+
+    // OpenVEX attestation section reproduces published statements
+    expect(html).toContain("OpenVEX Attestation");
+    expect(html).toContain("CVE-2026-12345");
+    expect(html).toContain("not_affected");
+    expect(html).toContain("under_investigation");
+    expect(html).toContain("without independent evaluation");
+
+    // The three verify-command blocks, filled with real owner/repo/tag/digest values
+    expect(html).toContain("gh attestation verify widget-1.2.3.tar.gz -R acme/widget");
+    expect(html).toContain("cosign verify --certificate-identity-regexp");
+    expect(html).toContain("https://github.com/acme/widget/.*");
+    expect(html).toContain("acme/widget:1.2.3");
+    expect(html).toContain(`docker buildx imagetools inspect acme/widget@sha256:${"a".repeat(64)}`);
+
+    // The page teaches verification and never asserts a verified result
+    expect(html).toContain("does not claim that any artifact has passed them");
+    expect(html).not.toMatch(/has been verified|is verified|verified by this site/i);
+
     // Public PR attribution (and zero portal internals/emails)
     expect(html).toContain("#101 feat: harden key derivation");
     expect(html).toContain("OCLA (Acme Corporate CLA)");
@@ -172,6 +199,34 @@ describe("app.fetch integration", () => {
     ]);
     expect(json.channels.map((e) => e.locator)).toContain(`acme/widget:1.2.3@sha256:${"a".repeat(64)}`);
     expect(json.channels.map((e) => e.label)).toContain("Homebrew Tap");
+  });
+
+  it("renders the no-image-channel sentence when no Docker Hub coordinate matches the tag", async () => {
+    const { fetcher } = makeHttpFixture();
+    const env = makeEnv();
+    env.CATALOG_JSON = JSON.stringify([
+      {
+        repo: "acme/widget",
+        name: "widget",
+        tier: "A",
+        releaseStream: "1.x",
+        description: "Acme cryptographic widget",
+        channels: [{ kind: "github-releases" }],
+      },
+    ]);
+    const app = createApp(env, { fetcher, nowMs: () => Date.UTC(2026, 10, 24) });
+
+    const res = await app.fetch(
+      new Request("https://provenance.acme.example/packages/acme/widget/releases/v1.2.3"),
+    );
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain(
+      "This release has no Docker Hub channel coordinate matching tag",
+    );
+    expect(html).toContain("gh attestation verify widget-1.2.3.tar.gz -R acme/widget");
+    expect(html).not.toContain("cosign verify");
+    expect(html).not.toContain("imagetools inspect");
   });
 
   it("renders normative estate SBOM policy page", async () => {
