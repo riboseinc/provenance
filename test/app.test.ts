@@ -22,6 +22,17 @@ function makeEnv(overrides?: Partial<Env>): Env {
         description: "Acme cryptographic widget",
         osvFeedUrl: "https://feeds.example/feeds/osv.json",
         ghsaFeedUrl: "https://feeds.example/feeds/ghsa.json",
+        channels: [
+          { kind: "github-releases" },
+          {
+            kind: "docker-hub",
+            repository: "acme/widget",
+            tag: "1.2.3",
+            digest: `sha256:${"a".repeat(64)}`,
+          },
+          { kind: "rubygems", gem: "acme-widget", version: "1.2.3" },
+          { kind: "homebrew-tap", tap: "acme/homebrew-widget", formula: "acme-widget" },
+        ],
       },
       {
         repo: "acme/cli",
@@ -101,6 +112,66 @@ describe("app.fetch integration", () => {
     expect(json.repo).toBe("acme/widget");
     expect(json.tag).toBe("v1.2.3");
     expect(json.vulnerabilities.status).toBe("affected");
+  });
+
+  it("lists every distribution channel with its locator and the backing attested release", async () => {
+    const { fetcher } = makeHttpFixture();
+    const app = createApp(makeEnv(), { fetcher, nowMs: () => Date.UTC(2026, 10, 24) });
+
+    // Catalog index shows each package's configured channels.
+    const indexRes = await app.fetch(new Request("https://provenance.acme.example/"));
+    expect(indexRes.status).toBe(200);
+    const indexHtml = await indexRes.text();
+    expect(indexHtml).toContain("Channels");
+    expect(indexHtml).toContain("Docker Hub");
+    expect(indexHtml).toContain(`acme/widget:1.2.3@sha256:${"a".repeat(64)}`);
+    expect(indexHtml).toContain("acme-widget@1.2.3");
+    expect(indexHtml).toContain("acme/homebrew-widget/acme-widget");
+
+    // Package page lists all four channels, each with its locator and the backing release.
+    const pkgRes = await app.fetch(new Request("https://provenance.acme.example/packages/acme/widget"));
+    expect(pkgRes.status).toBe(200);
+    const html = await pkgRes.text();
+    expect(html).toContain("Distribution Channels");
+    expect(html).toContain("GitHub Releases");
+    expect(html).toContain("Docker Hub");
+    expect(html).toContain("RubyGems");
+    expect(html).toContain("Homebrew Tap");
+    expect(html).toContain(`<code>acme/widget:1.2.3@sha256:${"a".repeat(64)}</code>`);
+    expect(html).toContain("<code>acme-widget@1.2.3</code>");
+    expect(html).toContain("<code>acme/homebrew-widget/acme-widget</code>");
+    expect(html).toContain(
+      `<a href="https://github.com/acme/widget/releases/tag/v1.2.3"><code>v1.2.3</code></a>`,
+    );
+
+    // Packages without configured channels render the empty-state sentence.
+    const cliRes = await app.fetch(new Request("https://provenance.acme.example/packages/acme/cli"));
+    expect(cliRes.status).toBe(200);
+    const cliHtml = await cliRes.text();
+    expect(cliHtml).toContain("This instance declares no distribution channels for this package.");
+  });
+
+  it("exposes the channel registry through /api/channels", async () => {
+    const { fetcher } = makeHttpFixture();
+    const app = createApp(makeEnv(), { fetcher });
+
+    const res = await app.fetch(new Request("https://provenance.acme.example/api/channels"));
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as {
+      instance: string;
+      channels: Array<{ repo: string; kind: string; label: string; locator: string }>;
+    };
+    expect(json.instance).toBe("Acme Provenance");
+    expect(json.channels).toHaveLength(4);
+    expect(json.channels.every((e) => e.repo === "acme/widget")).toBe(true);
+    expect(json.channels.map((e) => e.kind)).toEqual([
+      "github-releases",
+      "docker-hub",
+      "rubygems",
+      "homebrew-tap",
+    ]);
+    expect(json.channels.map((e) => e.locator)).toContain(`acme/widget:1.2.3@sha256:${"a".repeat(64)}`);
+    expect(json.channels.map((e) => e.label)).toContain("Homebrew Tap");
   });
 
   it("renders normative estate SBOM policy page", async () => {

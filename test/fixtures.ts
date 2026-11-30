@@ -303,6 +303,7 @@ export function makeHttpFixture(overrides?: Record<string, (url: URL, init?: Req
   const calls: Array<{ method: string; url: string }> = [];
 
   const routes: Record<string, (url: URL, init?: RequestInit) => Response> = {
+    "/repos/acme/cli/releases": () => Response.json([]),
     "/repos/acme/widget/releases": () =>
       Response.json([
         {

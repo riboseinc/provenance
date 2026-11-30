@@ -126,6 +126,7 @@ code, pre {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.86rem;
 }
+code { overflow-wrap: anywhere; }
 pre {
   background: var(--surface);
   border: 1px solid var(--border);

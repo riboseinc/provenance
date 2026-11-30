@@ -1,4 +1,5 @@
 import type { AppConfig } from "../config";
+import { channelLabel, formatChannelLocator } from "../kernel";
 import type { PackageTier, TrackedPackage } from "../kernel/types";
 import { esc, renderLayout } from "./layout";
 
@@ -7,6 +8,21 @@ const TIER_LABELS: Record<PackageTier, string> = {
   B: "Tier B — Actively Maintained Libraries & Services",
   C: "Tier C — Supporting Tooling & Internal Utilities",
 };
+
+function renderChannelsCell(pkg: TrackedPackage): string {
+  const channels = pkg.channels ?? [];
+  if (channels.length === 0) return "—";
+  return channels
+    .map(
+      (ch) => `
+        <div>
+          <span class="badge badge-neutral">${esc(channelLabel(ch.kind))}</span>
+          <code>${esc(formatChannelLocator(ch, pkg.repo))}</code>
+        </div>
+      `,
+    )
+    .join("");
+}
 
 export function renderCatalogPage(config: AppConfig): string {
   const tiers: PackageTier[] = ["A", "B", "C"];
@@ -34,6 +50,7 @@ export function renderCatalogPage(config: AppConfig): string {
             <td><a href="${pkgHref}"><strong>${esc(pkg.name)}</strong></a><br><code>${esc(pkg.repo)}</code></td>
             <td><span class="badge badge-neutral">${esc(stream)}</span></td>
             <td>${esc(pkg.description || "Tracked release stream.")}</td>
+            <td>${renderChannelsCell(pkg)}</td>
             <td><a href="${pkgHref}">Releases</a></td>
           </tr>
         `);
@@ -49,6 +66,7 @@ export function renderCatalogPage(config: AppConfig): string {
               <th>Package</th>
               <th>Release Stream</th>
               <th>Description</th>
+              <th>Channels</th>
               <th>Provenance</th>
             </tr>
           </thead>
