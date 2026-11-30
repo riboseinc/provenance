@@ -13,6 +13,7 @@ import {
 } from "./github";
 import {
   buildAttestationVerification,
+  buildChannelRegistry,
   evaluateLifecycle,
   extractPublicAttributions,
   matchVulnerabilities,
@@ -210,6 +211,14 @@ export function createApp(env: Env, deps?: AppDeps): Hono {
       instance: config.instanceName,
       host: config.instanceHost,
       catalog: config.catalog,
+    }),
+  );
+
+  app.get("/api/channels", (c) =>
+    c.json({
+      instance: config.instanceName,
+      host: config.instanceHost,
+      channels: buildChannelRegistry(config.catalog),
     }),
   );
 

@@ -1,5 +1,6 @@
 import type { AppConfig } from "../config";
 import type { GitHubRelease } from "../github";
+import { buildPackageChannelAvailability } from "../kernel";
 import type { TrackedPackage } from "../kernel/types";
 import { esc, renderLayout } from "./layout";
 
@@ -32,6 +33,52 @@ export function renderPackageReleasesPage(params: {
     `;
   });
 
+  const channels = params.pkg
+    ? buildPackageChannelAvailability({ pkg: params.pkg, releases: params.releases })
+    : [];
+
+  const channelRows = channels.map(
+    (ch) => `
+      <tr>
+        <td><strong>${esc(ch.label)}</strong></td>
+        <td>${
+          ch.url
+            ? `<a href="${esc(ch.url)}"><code>${esc(ch.locator)}</code></a>`
+            : `<code>${esc(ch.locator)}</code>`
+        }</td>
+        <td>${
+          ch.backingRelease
+            ? `<a href="${esc(ch.backingRelease.url)}"><code>${esc(ch.backingRelease.tag)}</code></a>`
+            : "No published release backs this channel."
+        }</td>
+      </tr>
+    `,
+  );
+
+  const channelSection = `
+    <section>
+      <h2>Distribution Channels</h2>
+      ${
+        channelRows.length === 0
+          ? `<p>This instance declares no distribution channels for this package.</p>`
+          : `<p>
+              This package's releases are available through the channels listed below, and every
+              channel cites the attested GitHub release that backs it.
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th>Channel</th>
+                  <th>Locator</th>
+                  <th>Backing Release</th>
+                </tr>
+              </thead>
+              <tbody>${channelRows.join("")}</tbody>
+            </table>`
+      }
+    </section>
+  `;
+
   const body = `
     <p><a href="/">&larr; Back to catalog</a></p>
     <h1>${esc(title)}</h1>
@@ -51,6 +98,7 @@ export function renderPackageReleasesPage(params: {
             <tbody>${rows.join("")}</tbody>
           </table>`
     }
+    ${channelSection}
   `;
 
   return renderLayout({ title, config: params.config, body });

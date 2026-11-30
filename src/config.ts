@@ -1,5 +1,5 @@
 import type { Env } from "./env";
-import type { PackageTier, TrackedPackage } from "./kernel/types";
+import type { ChannelKind, PackageChannel, PackageTier, TrackedPackage } from "./kernel/types";
 
 export type AppConfig = {
   instanceName: string;
@@ -22,6 +22,86 @@ function optStr(v: unknown): string | undefined {
 
 function isPackageTier(v: unknown): v is PackageTier {
   return v === "A" || v === "B" || v === "C";
+}
+
+const CHANNEL_KINDS: ChannelKind[] = ["github-releases", "docker-hub", "rubygems", "homebrew-tap"];
+
+function isChannelKind(v: unknown): v is ChannelKind {
+  return CHANNEL_KINDS.includes(v as ChannelKind);
+}
+
+function channelUrl(rec: Record<string, unknown>, idx: number): { url?: string } {
+  const url = optStr(rec["url"]);
+  if (url === undefined) return {};
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`Invalid CATALOG_JSON entry at index ${idx}: invalid channel url "${url}".`);
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`Invalid CATALOG_JSON entry at index ${idx}: invalid channel url protocol "${parsed.protocol}".`);
+  }
+  return { url };
+}
+
+function parseChannels(raw: unknown, idx: number): PackageChannel[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    throw new Error(`Invalid CATALOG_JSON entry at index ${idx}: channels must be a JSON array.`);
+  }
+
+  return raw.map((item, chIdx) => {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) {
+      throw new Error(
+        `Invalid CATALOG_JSON entry at index ${idx}: channel at position ${chIdx} must be an object.`,
+      );
+    }
+    const rec = item as Record<string, unknown>;
+    const kind = rec["kind"];
+    if (!isChannelKind(kind)) {
+      throw new Error(
+        `Invalid CATALOG_JSON entry at index ${idx}: channel at position ${chIdx} has unknown kind "${String(kind ?? "")}".`,
+      );
+    }
+    const extra = channelUrl(rec, idx);
+
+    switch (kind) {
+      case "github-releases":
+        return { kind, ...extra };
+      case "docker-hub": {
+        const repository = optStr(rec["repository"]);
+        const tag = optStr(rec["tag"]);
+        const digest = optStr(rec["digest"]);
+        if (!repository || !tag || !digest) {
+          throw new Error(
+            `Invalid CATALOG_JSON entry at index ${idx}: docker-hub channel requires repository, tag, and digest.`,
+          );
+        }
+        return { kind, repository, tag, digest, ...extra };
+      }
+      case "rubygems": {
+        const gem = optStr(rec["gem"]);
+        const version = optStr(rec["version"]);
+        if (!gem || !version) {
+          throw new Error(
+            `Invalid CATALOG_JSON entry at index ${idx}: rubygems channel requires gem and version.`,
+          );
+        }
+        return { kind, gem, version, ...extra };
+      }
+      case "homebrew-tap": {
+        const tap = optStr(rec["tap"]);
+        const formula = optStr(rec["formula"]);
+        if (!tap || !formula) {
+          throw new Error(
+            `Invalid CATALOG_JSON entry at index ${idx}: homebrew-tap channel requires tap and formula.`,
+          );
+        }
+        return { kind, tap, formula, ...extra };
+      }
+    }
+  });
 }
 
 function parseCatalog(raw: string | undefined): TrackedPackage[] {
@@ -68,6 +148,7 @@ function parseCatalog(raw: string | undefined): TrackedPackage[] {
       description,
       osvFeedUrl: optStr(rec["osvFeedUrl"]),
       ghsaFeedUrl: optStr(rec["ghsaFeedUrl"]),
+      channels: parseChannels(rec["channels"], idx),
     };
   });
 }

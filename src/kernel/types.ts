@@ -132,6 +132,46 @@ export type AttestationVerification = {
 
 export type PackageTier = "A" | "B" | "C";
 
+export type ChannelKind = "github-releases" | "docker-hub" | "rubygems" | "homebrew-tap";
+
+type ChannelCoordinatesBase = {
+  /** Optional instance-supplied public URL for the channel coordinate. */
+  url?: string;
+};
+
+/** GitHub Releases is identified by the tracked repository itself. */
+export type GitHubReleasesChannel = ChannelCoordinatesBase & {
+  kind: "github-releases";
+};
+
+/** Docker Hub is identified by repository, tag, and immutable digest. */
+export type DockerHubChannel = ChannelCoordinatesBase & {
+  kind: "docker-hub";
+  repository: string;
+  tag: string;
+  digest: string;
+};
+
+/** RubyGems is identified by gem name and version. */
+export type RubyGemsChannel = ChannelCoordinatesBase & {
+  kind: "rubygems";
+  gem: string;
+  version: string;
+};
+
+/** A Homebrew tap is identified by tap slug and formula name. */
+export type HomebrewTapChannel = ChannelCoordinatesBase & {
+  kind: "homebrew-tap";
+  tap: string;
+  formula: string;
+};
+
+export type PackageChannel =
+  | GitHubReleasesChannel
+  | DockerHubChannel
+  | RubyGemsChannel
+  | HomebrewTapChannel;
+
 export type TrackedPackage = {
   repo: string;
   name: string;
@@ -140,4 +180,35 @@ export type TrackedPackage = {
   description: string;
   osvFeedUrl?: string;
   ghsaFeedUrl?: string;
+  /** Distribution channels through which this package's releases are obtainable. */
+  channels?: PackageChannel[];
+};
+
+/** Minimal release shape needed to resolve a channel's backing release. */
+export type ReleaseSummary = {
+  tag_name: string;
+  html_url: string;
+  published_at: string | null;
+  assets: Array<{ name: string }>;
+};
+
+/** A channel coordinate resolved against the tracked catalog, without upstream data. */
+export type ChannelRegistryEntry = {
+  repo: string;
+  kind: ChannelKind;
+  label: string;
+  locator: string;
+  url?: string;
+};
+
+export type ChannelBackingRelease = {
+  repository: string;
+  tag: string;
+  url: string;
+  publishedAt: string | null;
+};
+
+/** A catalog channel entry paired with the attested GitHub release that backs it. */
+export type ChannelAvailability = ChannelRegistryEntry & {
+  backingRelease: ChannelBackingRelease | null;
 };
